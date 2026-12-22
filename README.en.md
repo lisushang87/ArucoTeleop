@@ -190,3 +190,8 @@ build and __pycache__ are generated; recordings/datasets/.venv-lerobot appear du
 ## Troubleshooting and limits
 
 Missing ttyUSB: inspect actual ports and ch341/BRLTTY logs rather than assuming port0. Do not remove accessibility services blindly. Invalid serial frames: check firmware baud, wiring, binary protocol and AT/data mode. Camera errors: check device capabilities and competing programs. Pose jumps between faces: check tag sizes/order/orientation and calibration. No teleop pose: inspect status, TF and source age. Missing export observations: inspect source visibility, clock warm-up and gaps rather than filling with stale values. Validate camera→one tag group→one glove→two hands→optional motion→capture in that order.
+
+
+### Optional IMU gravity alignment
+
+The legacy camera_imu capability is available in the ROS 2 TF pipeline as an opt-in camera-relative or gravity-aligned odometry frame. Existing modes are unchanged by default. See [IMU gravity alignment](tracking/IMU_GRAVITY.md) (Chinese, includes command examples).

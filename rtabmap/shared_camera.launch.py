@@ -49,6 +49,11 @@ def setup(context):
     start_rtabmap = enabled('start_rtabmap')
     if not start_tracking and not start_rtabmap:
         raise ValueError('至少启用六棱柱跟踪或RTAB定位中的一个')
+    gravity = LaunchConfiguration('gravity_alignment').perform(context).lower()
+    if gravity not in ('off', 'camera', 'odom'):
+        raise ValueError('gravity_alignment must be off, camera or odom')
+    if gravity != 'off' and not start_tracking:
+        raise ValueError('Enable gravity alignment in the tracking/camera launch')
     actions = []
     show_3d = context.launch_configurations.get('show_3d', '').lower()
     if show_3d not in ('', 'true', 'false'):
@@ -59,13 +64,15 @@ def setup(context):
     tracking = load_config(tracking_path)
     if start_rtabmap and tracking['camera'].get('backend') == 'opencv':
         raise ValueError('普通单目相机无深度，不能启动当前RGB-D RTAB链路；只运行start_tracking.bash')
+    if gravity != 'off' and tracking['camera'].get('backend', 'realsense') != 'realsense':
+        raise ValueError('Gravity alignment requires a RealSense IMU')
     if start_tracking:
         show = LaunchConfiguration('show_window').perform(context)
         tcp = LaunchConfiguration('tcp_enabled').perform(context)
         if tracking['camera'].get('backend', 'realsense') == 'realsense':
             camera_launch = Path(get_package_share_directory('realsense2_camera')) / 'launch/rs_launch.py'
             camera = IncludeLaunchDescription(PythonLaunchDescriptionSource(str(camera_launch)),
-                                             launch_arguments=camera_arguments(tracking, shared).items())
+                                             launch_arguments=camera_arguments(tracking, shared, imu_enabled=gravity != 'off').items())
         else:
             camera = ExecuteProcess(cmd=['/usr/bin/python3', '-m', 'tracking.usb_camera', '--ros-args',
                 '-p', f'tracking_config:={tracking_path}', '-p', f'shared_config:={shared_path}'],
@@ -83,6 +90,17 @@ def setup(context):
         stop_with_tracker = RegisterEventHandler(OnProcessExit(target_action=tracker,
             on_exit=[EmitEvent(event=Shutdown(reason='六棱柱跟踪节点已退出'))]))
         actions.extend([stop_with_tracker, camera, tracker])
+        if gravity != 'off':
+            camera_cfg = shared['camera']
+            accel_topic = '/' + camera_cfg['namespace'].strip('/') + '/' + camera_cfg['name'].strip('/') + '/accel/sample'
+            odom_mode = gravity == 'odom'
+            reference = shared['rtabmap']['odom_frame_id'] if odom_mode else shared['views']['hands']['fixed_frame']
+            child = 'odom_gravity_aligned' if odom_mode else 'camera_gravity_aligned'
+            cmd = ['/usr/bin/python3', '-m', 'tracking.gravity_node', '--ros-args',
+                   '-p', f'accel_topic:={accel_topic}', '-p', f'reference_frame:={reference}',
+                   '-p', f'child_frame:={child}', '-p', f'lock_reference:={str(odom_mode).lower()}',
+                   '-p', 'accel_sign:=' + LaunchConfiguration('gravity_accel_sign').perform(context)]
+            actions.append(ExecuteProcess(cmd=cmd, cwd=str(ROOT), output='screen'))
         if view_enabled('hands'):
             actions.extend(rviz_actions('hands', shared))
     if start_rtabmap:
@@ -111,6 +129,10 @@ def generate_launch_description():
         DeclareLaunchArgument('show_3d', default_value='', description='Override 3D windows: true/false'),
         DeclareLaunchArgument('show_window', default_value='', description='Override display: true/false'),
         DeclareLaunchArgument('tcp_enabled', default_value='', description='Override tracking TCP: true/false'),
+        DeclareLaunchArgument('gravity_alignment', default_value='off',
+                              description='Optional IMU gravity alignment: off/camera/odom'),
+        DeclareLaunchArgument('gravity_accel_sign', default_value='-1.0',
+                              description='Specific force to down vector; D435i default -1.0, verify on hardware'),
         DeclareLaunchArgument('database_path', default_value='', description='Optional RTAB database path, never deleted'),
         OpaqueFunction(function=setup),
     ])

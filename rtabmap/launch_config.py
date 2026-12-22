@@ -2,9 +2,9 @@
 from pathlib import Path
 
 
-def camera_arguments(tracking, shared):
+def camera_arguments(tracking, shared, imu_enabled=False):
     c, depth = tracking['camera'], shared['camera']
-    return {
+    args = {
         'camera_namespace': depth['namespace'], 'camera_name': depth['name'],
         'serial_no': '_' + c['serial_number'] if c['serial_number'] else "''",
         'enable_color': 'true', 'enable_depth': 'true',
@@ -14,6 +14,9 @@ def camera_arguments(tracking, shared):
         'align_depth.enable': 'true', 'enable_sync': 'true',
         'pointcloud.enable': 'false',
     }
+    if imu_enabled:
+        args.update(enable_accel='true', enable_gyro='true', unite_imu_method='0')
+    return args
 
 
 def rtabmap_arguments(shared, database_path=None):
